@@ -30,13 +30,13 @@ html,body{height:100%;overflow:hidden;background:var(--void)}
 body{user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:pointer;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 canvas{animation:fadein 1.2s ease-out both;position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;
-  filter:saturate(1.5) contrast(1.15);transform-origin:50% 55%}
+  transform-origin:50% 55%}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 </style>
 </head>
 <body>
 
-<canvas id="c" aria-label="一隻在跳舞的點陣粉紅兔子，點畫面會分裂成更多格"></canvas>
+<canvas id="c" aria-label="一隻在跳舞的方塊點陣粉紅兔子，點畫面會分裂成更多格"></canvas>
 
 <script>
 (() => {
@@ -58,61 +58,35 @@ canvas{animation:fadein 1.2s ease-out both;position:fixed;inset:0;width:100%;hei
   const hex2u32 = h => { const n = parseInt(h.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n >> 8 & 255) << 8 | n >> 16) >>> 0; };
   PALS.forEach(p => p.u = p.bg.map(hex2u32));
 
-  // ---------- pixel bunny sprite (built pixel by pixel, no anti-aliasing) ----------
-  const SW = 36, SH = 40;   // bust only: cut off below the shoulders
-  function buildSprite(p, earLean) {
-    const px = new Array(SW * SH).fill(null);
-    const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < SW && y < SH) px[y * SW + x] = c; };
-    const ell = (cx, cy, rx, ry, c, shear = 0) => {
-      for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
-        for (let x = Math.floor(cx - rx - 6); x <= Math.ceil(cx + rx + 6); x++) {
-          const dx = (x + .5 - cx - shear * (y + .5 - cy)) / rx, dy = (y + .5 - cy) / ry;
-          if (dx * dx + dy * dy <= 1) set(x, y, c);
-        }
-    };
-    const ox = 1, oy = 1;
-    const FUR = '#ffe3ee', SHADE = '#ffd0e1', INNER = '#ffb8d0', BLUSH = '#ffa6c6', EYE = '#3d2230', MOUTH = '#a25475';
-    // soft rounded ears (lean changes per frame so they flop)
-    ell(ox + 12, oy + 11, 4.3, 9.5, FUR, -.18 + earLean);
-    ell(ox + 22, oy + 11, 4.3, 9.5, FUR, .18 + earLean);
-    ell(ox + 12, oy + 12, 1.7, 6.5, INNER, -.18 + earLean);
-    ell(ox + 22, oy + 12, 1.7, 6.5, INNER, .18 + earLean);
-    // chubby body, tiny feet and paws
-    ell(ox + 17, oy + 37, 9.5, 7, FUR);
-    ell(ox + 12, oy + 43.5, 3.4, 1.7, FUR);
-    ell(ox + 22, oy + 43.5, 3.4, 1.7, FUR);
-    ell(ox + 9.5, oy + 35.5, 2.1, 2.3, FUR);
-    ell(ox + 24.5, oy + 35.5, 2.1, 2.3, FUR);
-    // wide mochi head
-    ell(ox + 17, oy + 25, 14, 10.5, FUR);
-    // bean eyes
-    [[11,24],[12,24],[11,25],[12,25],[11,26],[12,26]].forEach(([x, y]) => set(ox + x, oy + y, EYE));
-    [[22,24],[23,24],[22,25],[23,25],[22,26],[23,26]].forEach(([x, y]) => set(ox + x, oy + y, EYE));
-    // blush
-    ell(ox + 8, oy + 29, 2.4, 1.3, BLUSH);
-    ell(ox + 27, oy + 29, 2.4, 1.3, BLUSH);
-    // tiny ω mouth
-    [[15,28],[16,29],[17,28],[18,29],[19,28]].forEach(([x, y]) => set(ox + x, oy + y, MOUTH));
-    // little bow tucked by the right ear
-    ell(ox + 22, oy + 16, 3, 2.2, p.bow);
-    ell(ox + 28, oy + 16, 3, 2.2, p.bow);
-    ell(ox + 25, oy + 16, 1.3, 1.4, p.bowD);
-    set(ox + 21, oy + 15, '#fff'); set(ox + 27, oy + 15, '#fff');
-    // outline pass
-    const out = px.slice();
-    for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) {
-      if (px[y * SW + x]) continue;
-      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < SW && ny < SH && px[ny * SW + nx]) { out[y * SW + x] = '#c26a8c'; break; }
-      }
-    }
+  // ---------- pixel bunny: blocky grid, each block is K×K sprite pixels ----------
+  // '#' fur, 'E' eye, 'M' mouth. Two frames: ear tips flop right, then left.
+  const BUNNY = [[
+    '............',
+    '..##....##..',
+    '..##....##..',
+    '..#.....#...',
+    '..#.....#...',
+    '.##########.',
+    '.##E####E##.',
+    '.##########.',
+    '.####MM####.',
+    '.##########.',
+    '..########..',
+    '..##.##.##..',
+    '............',
+  ]];
+  BUNNY.push(BUNNY[0].map((r, y) => y === 1 || y === 2 ? '.##....##...' : r));
+  const K = 3, SW = BUNNY[0][0].length * K, SH = BUNNY[0].length * K;
+  const INK = {'#': '#f095be', E: '#351225', M: '#c9517e'}, EDGE = '#b94a80';
+  const FRAMES = BUNNY.map(rows => {
     const c = document.createElement('canvas'); c.width = SW; c.height = SH;
-    const cx = c.getContext('2d');
-    out.forEach((col, i) => { if (col) { cx.fillStyle = col; cx.fillRect(i % SW, (i / SW) | 0, 1, 1); } });
+    const x = c.getContext('2d');
+    const each = fn => rows.forEach((r, gy) => [...r].forEach((ch, gx) => INK[ch] && fn(ch, gx * K, gy * K)));
+    each((ch, px, py) => { x.fillStyle = EDGE; x.fillRect(px - 1, py - 1, K + 2, K + 2); });   // thin rim so it reads on any background
+    each((ch, px, py) => { x.fillStyle = INK[ch]; x.fillRect(px, py, K, K); });
     return c;
-  }
-  PALS.forEach(p => p.frames = [buildSprite(p, -.12), buildSprite(p, .12)]);
+  });
+  PALS.forEach(p => p.frames = FRAMES);
 
   // ---------- grid state ----------
   const LEVELS = [1, 2, 3, 4, 5, 6];
@@ -218,7 +192,7 @@ canvas{animation:fadein 1.2s ease-out both;position:fixed;inset:0;width:100%;hei
       const p = PALS[(cell.pal + palShift) % PALS.length];
       const cw = cell.x1 - cell.x0, ch = cell.y1 - cell.y0;
       const fit = cells.length === 1 ? .72 : .82;
-      const s = Math.min(ch * fit / SH, cw * (cells.length === 1 ? .8 : .85) / SW);
+      const s = Math.min(ch * fit / SH, cw * (cells.length === 1 ? .66 : .7) / SW);
       const ph = beatF * Math.PI * 2 + cell.phase;   // one full left-right per beat
       const sw = Math.sin(ph);
       g.save();
@@ -229,10 +203,10 @@ canvas{animation:fadein 1.2s ease-out both;position:fixed;inset:0;width:100%;hei
       // S-curve: every row of pixels slides sideways on a wave that travels up the body,
       // so shoulders go one way while the head snaps the other
       const spr = p.frames[(Math.floor(beatF * 4) + (cell.flip > 0 ? 0 : 1)) % 2];
-      const A = cells.length === 1 ? 7 : 8;
+      const A = cells.length === 1 ? 4 : 5;
       bend.clearRect(0, 0, BW, SH);
       for (let y = 0; y < SH; y++) {
-        const h = (SH - y) / SH;
+        const h = (SH - Math.floor(y / K) * K) / SH;
         const off = Math.round(A * snap(Math.sin(ph - h * 3.4)) * (.25 + h));
         bend.drawImage(spr, 0, y, SW, 1, PAD + off, y, SW, 1);
       }
